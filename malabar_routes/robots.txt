@@ -1,0 +1,10 @@
+User-agent: *
+Disallow: /django-admin/
+Disallow: /login/
+Disallow: /dashboard/
+Disallow: /activities/create/
+Disallow: /media/private/
+Allow: /static/
+Allow: /
+
+Sitemap: https://malabaroutes.com/sitemap.xml
