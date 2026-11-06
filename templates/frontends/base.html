@@ -1091,6 +1091,30 @@
         background-color: transparent !important;
         border: 1px solid var(--cream) !important;
     }
+    /* ================= MOBILE MENU: scrollable dropdown ================= */
+@media (max-width: 991px) {
+    .main-header .slicknav_nav {
+        /* screen height minus: top gap + navbar + bottom Call/WhatsApp/Email bar + breathing room */
+        max-height: calc(100vh - 190px) !important;
+        max-height: calc(100dvh - 190px) !important;   /* modern phones: ignores the browser address bar */
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        -webkit-overflow-scrolling: touch;             /* smooth momentum scroll on iOS */
+        overscroll-behavior: contain;                  /* scrolling the menu doesn't scroll the page behind it */
+        touch-action: pan-y;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(43, 33, 18, 0.35) transparent;
+    }
+
+    /* slim scrollbar that matches the sand menu (overrides the global dark one) */
+    .main-header .slicknav_nav::-webkit-scrollbar { width: 4px; }
+    .main-header .slicknav_nav::-webkit-scrollbar-track { background: transparent !important; }
+    .main-header .slicknav_nav::-webkit-scrollbar-thumb {
+        background: rgba(43, 33, 18, 0.35) !important;
+        border: 0;
+        border-radius: 10px;
+    }
+}
 </style>
 
     {% block extra_css %}{% endblock %}
