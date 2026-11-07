@@ -1411,34 +1411,23 @@ def packages(request):
 
     grouped = {}
     other = []
-
-    loc_labels = {}       # lower-case -> label shown in the filter
-    loc_count = {}        # how many packages have each location
     days_set = set()
-    all_prices = []
 
     for p in items:
         text = strip_tags(f"{p.card_description or ''} {p.description or ''}")
 
         prices = _package_prices(p, text)
-        locs = _package_locations(p, text)
         days = _package_days(p)
 
-        # values the template writes into data-attributes (used by the filter JS)
-        p.f_prices = ",".join(str(x) for x in prices)
-        p.f_price = prices[0] if prices else ""          # lowest price, shown on the card
-        p.f_locs = "|".join(l.lower() for l in locs)
+        # lowest price, shown on the card ("From ₹ ...")
+        p.f_price = prices[0] if prices else ""
+        # used by the filter JS (data-days)
         p.f_days = days or ""
 
-        all_prices += prices
         if days:
             days_set.add(days)
-        for l in locs:
-            k = l.lower()
-            loc_labels.setdefault(k, l)
-            loc_count[k] = loc_count.get(k, 0) + 1
 
-        # ---- group by category ----
+        # ---- group by category (= district) ----
         name = " ".join((p.category or "").split())
         if not name:
             other.append(p)
@@ -1453,28 +1442,22 @@ def packages(request):
     if other:
         groups.append({"value": "other", "label": "Other Packages", "packages": other})
 
-    # ?category=south-kerala -> show only that category
+    # ?category=south-kerala -> only PRE-FILLS the District filter.
+    # The groups are NOT cut, so the user can still tick more districts.
     selected = request.GET.get("category", "").strip()
-    if selected:
-        groups = [g for g in groups if g["value"] == selected]
 
     # ---- filter options for the filter bar ----
-    filter_locations = sorted(
-        ({"value": k, "label": loc_labels[k], "count": loc_count[k]} for k in loc_labels),
-        key=lambda x: x["label"].lower(),
-    )
+    filter_districts = [
+        {"value": g["value"], "label": g["label"], "count": len(g["packages"])}
+        for g in groups
+    ]
     filter_days = sorted(days_set)
-
-    # slider maximum = highest price found, rounded up to the next 1,000
-    price_max = max(all_prices) if all_prices else 100000
-    price_max = ((price_max + 999) // 1000) * 1000
 
     return render(request, "frontends/packages.html", {
         "groups": groups,
         "selected": selected,
-        "filter_locations": filter_locations,
+        "filter_districts": filter_districts,
         "filter_days": filter_days,
-        "price_max": price_max,
     })
 def package_detail(request, slug):
     package = get_object_or_404(TourPackage, slug=slug)
