@@ -1406,6 +1406,31 @@ def _package_days(p):
 # ============================================================
 # PACKAGES PAGE
 # ============================================================
+# ---------- BUDGET brackets (matched against the package's lowest price) ----------
+BUDGET_RANGES = [
+    # (value, label, min_inclusive, max_exclusive)
+    ("under-10000", "Under ₹10,000",     0,      10000),
+    ("10000-20000", "₹10,000 – ₹20,000", 10000,  20000),
+    ("20000-30000", "₹20,000 – ₹30,000", 20000,  30000),
+    ("30000-50000", "₹30,000 – ₹50,000", 30000,  50000),
+    ("above-50000", "Above ₹50,000",     50000,  None),
+]
+
+
+def _budget_key(price):
+    """Return the bracket value (e.g. '10000-20000') for a price, or '' if none."""
+    if not price:
+        return ""
+    for value, _label, lo, hi in BUDGET_RANGES:
+        if price >= lo and (hi is None or price < hi):
+            return value
+    return ""
+
+
+import math
+# ============================================================
+# PACKAGES PAGE
+# ============================================================
 def packages(request):
     items = TourPackage.objects.order_by("-created_at")
 
@@ -1419,7 +1444,8 @@ def packages(request):
         prices = _package_prices(p, text)
         days = _package_days(p)
 
-        # lowest price, shown on the card ("From ₹ ...")
+        # lowest price, shown on the card ("From ₹ ...") and used by the
+        # price slider (data-price)
         p.f_price = prices[0] if prices else ""
         # used by the filter JS (data-days)
         p.f_days = days or ""
@@ -1427,7 +1453,7 @@ def packages(request):
         if days:
             days_set.add(days)
 
-        # ---- group by category (= district) ----
+        # ---- group by category (= destination) ----
         name = " ".join((p.category or "").split())
         if not name:
             other.append(p)
@@ -1442,8 +1468,8 @@ def packages(request):
     if other:
         groups.append({"value": "other", "label": "Other Packages", "packages": other})
 
-    # ?category=south-kerala -> only PRE-FILLS the District filter.
-    # The groups are NOT cut, so the user can still tick more districts.
+    # ?category=south-kerala -> only PRE-FILLS the Destination filter.
+    # The groups are NOT cut, so the user can still tick more destinations.
     selected = request.GET.get("category", "").strip()
 
     # ---- filter options for the filter bar ----
@@ -1453,11 +1479,17 @@ def packages(request):
     ]
     filter_days = sorted(days_set)
 
+    # ---- price slider: 0 up to the highest package price, rounded up to the next 5,000 ----
+    all_prices = [p.f_price for g in groups for p in g["packages"] if p.f_price]
+    price_max = int(math.ceil(max(all_prices) / 5000.0) * 5000) if all_prices else 100000
+
     return render(request, "frontends/packages.html", {
         "groups": groups,
         "selected": selected,
-        "filter_districts": filter_districts,
+        "filter_districts": filter_districts,   # name kept so the template keeps working
         "filter_days": filter_days,
+        "price_max": price_max,
+        "price_step": 500,
     })
 def package_detail(request, slug):
     package = get_object_or_404(TourPackage, slug=slug)

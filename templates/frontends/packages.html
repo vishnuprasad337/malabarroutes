@@ -17,18 +17,19 @@
     - First band (cream): heading + intro + CTAs + filter bar + applied-filter chips.
       A houseboat / coconut-palm sketch sits on the RIGHT side of this band (desktop),
       and shows centered above the heading on tablet / mobile.
-    - Then ONE BAND PER CATEGORY (= district). Colours alternate (tan, cream, tan ...) and are re-assigned by the
+    - Then ONE BAND PER CATEGORY (= destination). Colours alternate (tan, cream, tan ...) and are re-assigned by the
       script every time the filter hides / shows a category, so two same-colour bands never touch.
       The FAQ band is the last band and follows the same alternation.
       The footer gap colour follows the last band (the FAQ).
     - Cards are torn-paper cards (3D tilt + sand hover), same as the Home "Popular Packages".
     - The navbar "Packages" dropdown links to /packages/?category=<slug>. That category is PRE-CHECKED
-      in the District filter (the page still lists every category); ids stay cat-<value>.
-    - FILTER BAR (district, days) is applied when "Show Packages" is clicked
-      (and once on page load, so a ?category= district is already applied).
+      in the Destination filter (the page still lists every category); ids stay cat-<value>.
+    - FILTER BAR (price slider, destination, days) is applied when "Show Packages" is clicked
+      (and once on page load, so a ?category= destination is already applied).
     - NO-RESULT MODAL opens when "Show Packages" finds no match.
 
-    VIEW CONTEXT NEEDED: groups, selected, filter_districts, filter_days
+    VIEW CONTEXT NEEDED: groups, selected, filter_districts, filter_days, price_max, price_step
+    (each package needs p.f_price, written into data-price on the card column)
     IMAGE: save the houseboat art as  static/malabar-static/p1.png
 {% endcomment %}
 
@@ -329,7 +330,7 @@
 
 /* ===================== FILTER BAR (paper style) ===================== */
 .pf-bar {
-    position: relative; z-index: 30; display: flex; align-items: center; gap: 6px; max-width: 900px; margin: 0 auto 18px; padding: 10px 12px 10px 10px; scroll-margin-top: 120px;
+    position: relative; z-index: 30; display: flex; align-items: center; gap: 6px; max-width: 1040px; margin: 0 auto 18px; padding: 10px 12px 10px 10px; scroll-margin-top: 120px;
     border-radius: 80px; background: rgba(255,252,244,.55); border: 1.5px solid var(--edge); box-shadow: 0 10px 26px rgba(90,60,20,.12);
 }
 .pf-seg { position: relative; flex: 1; min-width: 0; }
@@ -352,6 +353,28 @@
 .pf-panel-lg { min-width: 380px; }
 .pf-panel-title { margin: 0 0 14px; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--ink); }
 .pf-list { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 18px; max-height: 280px; overflow-y: auto; padding-right: 6px; }
+
+/* ---- price slider ---- */
+.pf-panel-price { min-width: 330px; }
+.pf-price-sub { margin: 0 0 16px; text-align: center; font-size: 15px; font-weight: 600; color: var(--ink); }
+.pf-range {
+    --pct: 100%;
+    -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 6px; margin: 0 0 14px;
+    border-radius: 6px; outline: 0; cursor: pointer;
+    background: linear-gradient(to right, var(--gold-deep) var(--pct), #e2d2ae var(--pct));
+}
+.pf-range::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--gold); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(60,40,10,.35); cursor: grab;
+}
+.pf-range::-moz-range-thumb {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--gold); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(60,40,10,.35); cursor: grab;
+}
+.pf-range::-moz-range-track { background: transparent; }
+.pf-range:active::-webkit-slider-thumb { cursor: grabbing; }
+.pf-price-minmax { display: flex; justify-content: space-between; font-size: 13px; font-weight: 500; color: var(--text); }
+.pf-price-minmax b { font-weight: 600; color: var(--ink); }
 .pf-list::-webkit-scrollbar { width: 5px; }
 .pf-list::-webkit-scrollbar-thumb { background: rgba(169,122,20,.45); border-radius: 5px; }
 .pf-check { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 14.5px; font-weight: 500; color: #3d4742; cursor: pointer; }
@@ -374,14 +397,14 @@
 
 @media (max-width: 1199px) {
     .pf-bar { border-radius: 36px; flex-wrap: wrap; justify-content: center; }
-    .pf-seg { flex: 1 1 40%; }
+    .pf-seg { flex: 1 1 30%; }
     .pf-actions { flex: 1 1 100%; justify-content: center; margin: 4px 0 2px; }
     .pf-seg + .pf-seg::before { display: none; }
 }
 @media (max-width: 991px) {
     .pf-bar { flex-direction: column; align-items: stretch; border-radius: 28px; padding: 12px; gap: 4px; }
     .pf-seg { flex: none; }
-    .pf-panel, .pf-panel-lg { position: static; min-width: 0; display: none; opacity: 1; visibility: visible; transform: none; margin: 6px 4px 10px; box-shadow: none; background: #f7ecd5; }
+    .pf-panel, .pf-panel-lg, .pf-panel-price { position: static; min-width: 0; display: none; opacity: 1; visibility: visible; transform: none; margin: 6px 4px 10px; box-shadow: none; background: #f7ecd5; }
     .pf-seg.open .pf-panel { display: block; }
     .pf-actions { justify-content: stretch; }
     .pf-go { flex: 1; justify-content: center; }
@@ -542,18 +565,40 @@ html, body { background: var(--footer-gap) !important; }
 
         {% if groups %}
 
-        <!-- ============ FILTER BAR (district + duration) ============ -->
+        <!-- ============ FILTER BAR (budget + destination + duration) ============ -->
         <div class="pf-bar" id="pkFilter">
 
-            <!-- DISTRICT (= package categories; the ?category= one is pre-checked) -->
+            <!-- PRICE (slider: sets the maximum budget) -->
+            <div class="pf-seg" data-seg="bud">
+                <button type="button" class="pf-trigger" aria-expanded="false">
+                    <span class="pf-ico"><i class="fa-solid fa-indian-rupee-sign"></i></span>
+                    <span class="pf-txt"><small>Budget</small><b id="pfBudSum">Any budget</b></span>
+                    <i class="fa-solid fa-angle-down pf-caret"></i>
+                </button>
+                <div class="pf-panel pf-panel-price">
+                    <p class="pf-panel-title">Price</p>
+                    {% if price_max %}
+                    <p class="pf-price-sub">Set your own budget</p>
+                    <input type="range" class="pf-range" id="pfPrice" min="0" max="{{ price_max }}" step="{{ price_step }}" value="{{ price_max }}" aria-label="Maximum budget">
+                    <div class="pf-price-minmax">
+                        <span>Min: ₹ 0</span>
+                        <span>Max: ₹ <b id="pfPriceVal">{{ price_max }}</b></span>
+                    </div>
+                    {% else %}
+                    <span class="pf-check">No prices found</span>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- DESTINATION (= package categories; the ?category= one is pre-checked) -->
             <div class="pf-seg" data-seg="cat">
                 <button type="button" class="pf-trigger" aria-expanded="false">
                     <span class="pf-ico"><i class="fa-solid fa-location-dot"></i></span>
-                    <span class="pf-txt"><small>District</small><b id="pfCatSum">All districts</b></span>
+                    <span class="pf-txt"><small>Destination</small><b id="pfCatSum">All destinations</b></span>
                     <i class="fa-solid fa-angle-down pf-caret"></i>
                 </button>
                 <div class="pf-panel pf-panel-lg">
-                    <p class="pf-panel-title">Choose districts</p>
+                    <p class="pf-panel-title">Choose destinations</p>
                     <div class="pf-list">
                         {% for c in filter_districts %}
                         <label class="pf-check">
@@ -562,7 +607,7 @@ html, body { background: var(--footer-gap) !important; }
                             <small>{{ c.count }}</small>
                         </label>
                         {% empty %}
-                        <span class="pf-check">No districts found</span>
+                        <span class="pf-check">No destinations found</span>
                         {% endfor %}
                     </div>
                 </div>
@@ -608,7 +653,7 @@ html, body { background: var(--footer-gap) !important; }
                 <button type="button" class="pk-modal-close" id="pkModalClose" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
                 <div class="pk-modal-ico"><i class="fa-solid fa-magnifying-glass-location"></i></div>
                 <h4 id="pkModalTitle">No Packages Found</h4>
-                <p>We could not find any package that matches your filters. Try choosing fewer districts or durations.</p>
+                <p>We could not find any package that matches your filters. Try raising the budget or choosing fewer destinations or durations.</p>
                 <div class="pk-modal-tags" id="pkModalTags"></div>
                 <div class="pk-modal-actions">
                     <button type="button" class="pk-modal-btn pk-modal-btn-fill" id="pkModalReset"><i class="fa-solid fa-rotate-left"></i> Reset Filters</button>
@@ -639,7 +684,8 @@ html, body { background: var(--footer-gap) !important; }
             {% for package in group.packages %}
             <div class="pk-col{% if not forloop.counter0|divisibleby:3 %} pk-delay{% endif %}"
                  data-cat="{{ group.value }}"
-                 data-days="{{ package.f_days }}">
+                 data-days="{{ package.f_days }}"
+                 data-price="{{ package.f_price }}">
                 <article class="pk-card">
 
                     <div class="pk-media">
@@ -874,15 +920,19 @@ html, body { background: var(--footer-gap) !important; }
     })();
 </script>
 
-<!-- FILTER BAR: district (package categories) + days.
+<!-- FILTER BAR: budget + destination (package categories) + days.
      While setting filters only the labels update; the cards are filtered
      when "Show Packages" is clicked, and once on page load so a
-     ?category=<slug> district (pre-checked by the template) is already applied. -->
+     ?category=<slug> destination (pre-checked by the template) is already applied. -->
 <script>
     (function () {
         var bar = document.getElementById('pkFilter');
         if (!bar) return;
 
+        var sumB   = document.getElementById('pfBudSum');
+        var price  = document.getElementById('pfPrice');   /* null when there are no prices */
+        function fmt(n) { return Number(n).toLocaleString('en-IN'); }
+        function priceActive() { return price && +price.value < +price.max; }
         var sumC   = document.getElementById('pfCatSum');
         var sumD   = document.getElementById('pfDaySum');
         var chips  = document.getElementById('pfChips');
@@ -928,8 +978,15 @@ html, body { background: var(--footer-gap) !important; }
             if (list.length === 1) return list[0].getAttribute('data-label');
             return list.length + ' ' + many;
         }
+        function updatePriceUI() {
+            if (!price) return;
+            price.style.setProperty('--pct', ((+price.value / +price.max) * 100) + '%');
+            document.getElementById('pfPriceVal').textContent = fmt(price.value);
+        }
         function updateSummary() {
-            sumC.textContent = summary(checked('cat'), 'All districts', 'districts');
+            updatePriceUI();
+            sumB.textContent = priceActive() ? 'Up to ₹ ' + fmt(price.value) : 'Any budget';
+            sumC.textContent = summary(checked('cat'), 'All destinations', 'destinations');
             sumD.textContent = summary(checked('day'), 'Any duration', 'durations');
         }
 
@@ -944,6 +1001,7 @@ html, body { background: var(--footer-gap) !important; }
                 b.addEventListener('click', onRemove);
                 chips.appendChild(b);
             }
+            if (priceActive()) addChip('Up to ₹ ' + fmt(price.value), function () { price.value = price.max; apply(); });
             checked('cat').forEach(function (i) { addChip(i.getAttribute('data-label'), function () { i.checked = false; apply(); }); });
             checked('day').forEach(function (i) { addChip(i.getAttribute('data-label'), function () { i.checked = false; apply(); }); });
         }
@@ -973,13 +1031,20 @@ html, body { background: var(--footer-gap) !important; }
 
             var cats  = checked('cat').map(function (i) { return i.value; });
             var days  = checked('day').map(function (i) { return i.value; });
+            var limit = priceActive() ? +price.value : null;
             var shown = 0;
 
             cols.forEach(function (c) {
                 var ok = true;
 
-                /* DISTRICT (= category) */
-                if (cats.length) ok = cats.indexOf(c.getAttribute('data-cat')) > -1;
+                /* PRICE: the lowest price must be within the chosen maximum */
+                if (limit !== null) {
+                    var pr = parseInt(c.getAttribute('data-price'), 10);
+                    ok = !isNaN(pr) && pr <= limit;
+                }
+
+                /* DESTINATION (= category) */
+                if (ok && cats.length) ok = cats.indexOf(c.getAttribute('data-cat')) > -1;
 
                 /* DAYS */
                 if (ok && days.length) ok = days.indexOf(c.getAttribute('data-days')) > -1;
@@ -1025,6 +1090,7 @@ html, body { background: var(--footer-gap) !important; }
         }
         function resetFilters() {
             boxes('cat').concat(boxes('day')).forEach(function (i) { i.checked = false; });
+            if (price) price.value = price.max;
             apply();
         }
 
@@ -1043,6 +1109,7 @@ html, body { background: var(--footer-gap) !important; }
 
         /* while setting filters: only update the labels */
         bar.addEventListener('change', function (e) { if (e.target.type === 'checkbox') updateSummary(); });
+        if (price) price.addEventListener('input', updateSummary);
 
         document.getElementById('pfReset').addEventListener('click', resetFilters);
 
@@ -1056,7 +1123,7 @@ html, body { background: var(--footer-gap) !important; }
             window.scrollTo({ top: y, behavior: 'smooth' });
         });
 
-        apply();   /* initial state: applies the pre-checked district (from ?category=) or shows all */
+        apply();   /* initial state: applies the pre-checked destination (from ?category=) or shows all */
     })();
 </script>
 <!-- FAQ accordion: one open at a time -->
