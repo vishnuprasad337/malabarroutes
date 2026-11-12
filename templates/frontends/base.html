@@ -22,6 +22,8 @@
     <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,500;1,600&display=swap" rel="stylesheet">
     <!-- Extra ITALIC fonts for the motto variants -->
     <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,500;1,600&family=Cormorant+Garamond:ital,wght@1,500;1,600;1,700&family=Lora:ital,wght@1,500;1,600&family=Libre+Baskerville:ital@1&family=Crimson+Text:ital,wght@1,400;1,600&display=swap" rel="stylesheet">
+    <!-- FREE script fonts (SIL Open Font License: free for commercial use) -->
+    <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Allura&family=Parisienne&family=Mrs+Saint+Delafield&display=swap" rel="stylesheet">
 
     <!-- Template CSS -->
     <link href="{% static 'malabar-static/css/bootstrap.min.css' %}" rel="stylesheet" media="screen">
@@ -1200,10 +1202,110 @@
         background: rgba(255, 255, 255, .25);
     }
 
+    /* ---------- Gosseliena (handwritten signature script) ----------
+       Put the font files in:  static/malabar-static/fonts/
+       (Gosseliena.woff2 / Gosseliena.woff / Gosseliena.ttf / Gosseliena.otf: any one is enough) */
+    @font-face {
+        font-family: 'Gosseliena';
+        src: url("{% static 'malabar-static/fonts/Gosseliena.woff2' %}") format('woff2'),
+             url("{% static 'malabar-static/fonts/Gosseliena.woff' %}") format('woff'),
+             url("{% static 'malabar-static/fonts/Gosseliena.ttf' %}") format('truetype'),
+             url("{% static 'malabar-static/fonts/Gosseliena.otf' %}") format('opentype');
+        font-weight: normal;
+        font-style: normal;
+        font-display: swap;
+    }
+
+    /* ---------- 7  Gosseliena script, gold ---------- */
+    .brand-motto.motto-7 {
+        font-family: 'Gosseliena', 'Playfair Display', Georgia, serif;
+        font-style: normal !important;     /* the script is already slanted; faking italic would distort it */
+        font-weight: normal;
+        font-size: 18px;                   /* text size: change this number */
+        line-height: 1;
+        letter-spacing: 0;
+        color: var(--theme-gold);
+        padding-top: 2px;
+    }
+    @media (min-width: 992px) and (max-width: 1199px) { .brand-motto.motto-7 { font-size: 14px; } }
+    @media (max-width: 991px)  { .brand-motto.motto-7 { font-size: 15px; } }
+    @media (max-width: 380px)  { .brand-motto.motto-7 { font-size: 13px; } }
+
+    /* ---------- Lovely Pretty (handwritten script, Koplexs Studio) ----------
+       Put the font files in:  static/malabar-static/fonts/
+       (LovelyPretty.woff2 / LovelyPretty.woff / LovelyPretty.ttf / LovelyPretty.otf: any one is enough) */
+    @font-face {
+        font-family: 'Lovely Pretty';
+        src: url("{% static 'malabar-static/fonts/LovelyPretty.woff2' %}") format('woff2'),
+             url("{% static 'malabar-static/fonts/LovelyPretty.woff' %}") format('woff'),
+             url("{% static 'malabar-static/fonts/LovelyPretty.ttf' %}") format('truetype'),
+             url("{% static 'malabar-static/fonts/LovelyPretty.otf' %}") format('opentype');
+        font-weight: normal;
+        font-style: normal;
+        font-display: swap;
+    }
+
+    /* ---------- 8  Lovely Pretty script, gold ---------- */
+    .brand-motto.motto-8 {
+        font-family: 'Lovely Pretty', 'Playfair Display', Georgia, serif;
+        font-style: normal !important;     /* script is already slanted; faking italic would distort it */
+        font-weight: normal;
+        font-size: 20px;                   /* text size: change this number */
+        line-height: 1;
+        letter-spacing: 0;
+        color: var(--theme-gold);
+        padding-top: 2px;
+    }
+    @media (min-width: 992px) and (max-width: 1199px) { .brand-motto.motto-8 { font-size: 15px; } }
+    @media (max-width: 991px)  { .brand-motto.motto-8 { font-size: 16px; } }
+    @media (max-width: 380px)  { .brand-motto.motto-8 { font-size: 14px; } }
+
+    /* ---------- FREE script fonts (Google Fonts, OK for business use) ---------- */
+    .brand-motto.motto-9,
+    .brand-motto.motto-10,
+    .brand-motto.motto-11,
+    .brand-motto.motto-12 {
+        font-style: normal !important;     /* scripts are already slanted */
+        font-weight: normal;
+        line-height: 1;
+        letter-spacing: 0;
+        color: var(--theme-gold);
+        padding-top: 2px;
+    }
+    /* 9  Great Vibes: elegant formal calligraphy */
+    .brand-motto.motto-9  { font-family: 'Great Vibes', cursive; font-size: 14px; margin-top: 4px; }   /* margin-top: moves the tagline down (raise to go lower, 0 to go back up) */
+    /* 10 Allura: light, flowing */
+    .brand-motto.motto-10 { font-family: 'Allura', cursive; font-size: 23px; }
+    /* 11 Parisienne: soft, friendly */
+    .brand-motto.motto-11 { font-family: 'Parisienne', cursive; font-size: 20px; }
+    /* 12 Mrs Saint Delafield: handwritten signature look (closest to Gosseliena) */
+    .brand-motto.motto-12 { font-family: 'Mrs Saint Delafield', cursive; font-size: 28px; }
+
+    @media (min-width: 992px) and (max-width: 1199px) {
+        .brand-motto.motto-9  { font-size: 10px; }
+        .brand-motto.motto-10 { font-size: 17px; }
+        .brand-motto.motto-11 { font-size: 15px; }
+        .brand-motto.motto-12 { font-size: 20px; }
+    }
+    @media (max-width: 991px) {
+        .brand-motto.motto-9  { font-size: 11px; }
+        .brand-motto.motto-10 { font-size: 18px; }
+        .brand-motto.motto-11 { font-size: 16px; }
+        .brand-motto.motto-12 { font-size: 22px; }
+    }
+    @media (max-width: 380px) {
+        .brand-motto.motto-9  { font-size: 10px; }
+        .brand-motto.motto-10 { font-size: 16px; }
+        .brand-motto.motto-11 { font-size: 14px; }
+        .brand-motto.motto-12 { font-size: 19px; }
+    }
+
     /* ---------- footer (plain italic, dark ink, left aligned) ---------- */
     .footer-main .footer-logo .brand-motto {
         display: block; margin: 8px 0 0; padding: 0;
-        font-size: 17px; letter-spacing: .3px; text-align: left;
+        font-family: 'Great Vibes', cursive;
+        font-style: normal !important;
+        font-size: 22px; letter-spacing: 0; text-align: left;
         color: var(--theme-ink) !important;
     }
 
@@ -1256,8 +1358,8 @@
                 <div class="container">
                     <a class="navbar-brand" href="{% url 'home' %}">
                         <img src="{% static 'malabar-static/logo3.png' %}" alt="Malabaroutes">
-                        <!-- CHOOSE THE ITALIC STYLE: change motto-1 to motto-2 ... motto-6 -->
-                        <span class="brand-motto motto-1">Plan your trip with us</span>
+                        <!-- CHOOSE THE ITALIC STYLE: motto-9 Great Vibes, motto-10 Allura, motto-11 Parisienne, motto-12 Mrs Saint Delafield (all FREE) | motto-7 Gosseliena, motto-8 Lovely Pretty (paid for business) | motto-1 ... motto-6 italic serif -->
+                        
                     </a>
 
                     <div class="collapse navbar-collapse main-menu">

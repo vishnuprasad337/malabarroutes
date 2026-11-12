@@ -15,6 +15,11 @@ from django.http import JsonResponse
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 from django.utils.datastructures import MultiValueDict
+import html as _html
+import re
+from email.utils import parseaddr, formataddr
+from django.core.mail import EmailMultiAlternatives
+from django.templatetags.static import static
 from .forms import (
     BlogForm,
     CategoryForm,
@@ -1519,6 +1524,53 @@ def package_detail(request, slug):
         "package": package,
         "sidebar_groups": sidebar_groups,
     })
+# ============================================================
+# BOOKING ENQUIRY + BOOKING EMAILS (admin notification + customer confirmation)
+#
+# Replace everything in views.py from `def _save_booking_enquiry` down to the
+# end of `def booking_packages` with this file's code.
+#
+# Images (logo, phone, mail, check) are now EMBEDDED inside the email (CID),
+# so they show on localhost and on any domain. EMAIL_ASSET_BASE_URL is no
+# longer needed.
+#
+# Needed static files:
+#   static/malabar-static/email/phone.png
+#   static/malabar-static/email/mail.png
+#   static/malabar-static/email/check.png
+#
+# Needs in settings.py: DEFAULT_FROM_EMAIL, BOOKING_NOTIFY_EMAIL (optional)
+# ============================================================
+
+# ---- imports (add any that are missing at the top of views.py) ----
+import hashlib
+import html as _html
+import logging
+import os
+import re
+from email.mime.image import MIMEImage
+from email.utils import formataddr, parseaddr
+
+from django.conf import settings
+from django.contrib.staticfiles import finders
+from django.core.cache import cache
+from django.core.exceptions import ValidationError
+from django.core.mail import EmailMultiAlternatives
+from django.core.validators import validate_email
+from django.http import JsonResponse
+from django.utils import timezone
+from django.utils.dateparse import parse_date
+from django.utils.text import slugify
+from django.views.decorators.http import require_POST
+
+from .models import BookingEnquiry, Destination, TourPackage
+
+logger = logging.getLogger(__name__)
+
+
+# ============================================================
+# SAVE ENQUIRY
+# ============================================================
 def _save_booking_enquiry(data):
     """Save to BookingEnquiry using whichever matching fields the model has."""
     fields = {
@@ -1526,7 +1578,7 @@ def _save_booking_enquiry(data):
         for f in BookingEnquiry._meta.get_fields()
         if getattr(f, "concrete", False) and not f.primary_key
     }
- 
+
     candidates = {
         "name": ["name", "full_name", "customer_name", "fullname"],
         "phone": ["phone", "phone_number", "mobile", "contact_number"],
@@ -1538,7 +1590,7 @@ def _save_booking_enquiry(data):
         "message": ["message", "notes", "comments", "special_requests", "details"],
         "channel": ["channel", "source"],
     }
- 
+
     values = {}
     for key, names in candidates.items():
         raw = data.get(key, "")
@@ -1567,16 +1619,17 @@ def _save_booking_enquiry(data):
             else:
                 values[fname] = raw
             break
- 
+
     try:
         BookingEnquiry.objects.create(**values)
         return True
     except Exception:
         return False
- 
-import re
-from django.core.exceptions import ValidationError
-from django.core.validators import validate_email
+
+
+# ============================================================
+# VALIDATION HELPERS
+# ============================================================
 NAME_RE = re.compile(r"[^\W\d_]+(?:[ .'’\-]+[^\W\d_]+)*\.?")   # letters only, no digits
 PHONE_RE = re.compile(r"\+?\d{7,15}")
 
@@ -1592,6 +1645,406 @@ def clean_phone(value):
     return cleaned if PHONE_RE.fullmatch(cleaned) else None
 
 
+# ============================================================
+# EMAIL BRAND + THEME
+# ============================================================
+EMAIL_BRAND = {
+    "name": "Malabaroutes",
+    "phones": [("+91 8848333382", "+918848333382"), ("+91 9526220085", "+919526220085")],
+    "email": "malabaroutes@gmail.com",
+    "whatsapp": "919526220085",
+    "facebook": "https://www.facebook.com/Mmalabaroutes/",
+    "instagram": "https://www.instagram.com/malabaroutes/",
+    "x": "https://x.com/malabaroutes",
+}
+
+# theme colours (same sand + gold as the website)
+C_SAND = "#E8D3AC"
+C_INK = "#2b2112"
+C_GOLD = "#a97a14"
+C_GOLD_LIGHT = "#c9972b"
+C_PAGE = "#eee5d2"
+C_CARD = "#fffaf0"
+C_PANEL = "#fbf3e0"
+C_LINE = "#eadfc4"
+C_MUTED = "#6b5a38"
+
+# Images embedded in the emails (name -> static path)
+EMAIL_IMAGE_FILES = {
+    "phone": "malabar-static/email/phone.png",
+    "mail": "malabar-static/email/mail.png",
+    "check": "malabar-static/email/check.png",
+}
+
+
+def _e(value):
+    """HTML-escape any user text before it goes into an email."""
+    return _html.escape(str(value or ""), quote=True)
+
+
+def _icon(c, name, size=18):
+    """Small text symbol (no image, so it can never show as a broken box)."""
+    symbol = {"phone": "&#9742;&#xFE0E;", "mail": "&#9993;&#xFE0E;"}.get(name, "")
+    return (
+        f'<span style="display:inline-block;vertical-align:middle;margin:0 10px 2px 0;'
+        f'font-size:{size}px;line-height:1;color:{C_GOLD};">{symbol}</span>'
+    )
+
+
+# ------------------------------------------------------------
+# small HTML building blocks
+# ------------------------------------------------------------
+def _label(text):
+    return (
+        f'<div style="font:bold 11px/1 Arial,Helvetica,sans-serif;letter-spacing:1.5px;'
+        f'text-transform:uppercase;color:{C_GOLD};">{text}</div>'
+    )
+
+
+def _btn(href, text, bg, color, border=None):
+    pad = "13px 24px" if border else "15px 26px"
+    bd = f"border:2px solid {border};" if border else ""
+    return (
+        f'<a class="em-btn" href="{href}" style="display:inline-block;background:{bg};color:{color};'
+        f'text-decoration:none;font:bold 15px/1 Arial,Helvetica,sans-serif;padding:{pad};{bd}'
+        f'border-radius:50px;margin:0 8px 10px 0;">{text}</a>'
+    )
+
+
+def _trip_block(c):
+    """Trip summary box (used by BOTH emails)."""
+    lab = "font:16px/1.4 Georgia,serif;color:%s;padding-top:7px;" % C_INK
+    return f"""
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+       style="background:{C_PANEL};border:1px solid #e3d2a6;border-radius:18px;">
+<tr><td style="padding:6px 22px 10px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+    <tr>
+      <td colspan="2" style="padding:16px 0 12px;border-bottom:1px solid {C_LINE};">
+        {_label("Package / Interest")}
+        <div style="font:17px/1.4 Georgia,serif;color:{C_INK};padding-top:7px;">{_e(c["package"]) or "Not specified"}</div>
+      </td>
+    </tr>
+    <tr>
+      <td class="em-stack" width="50%" valign="top" style="padding:14px 10px 12px 0;border-bottom:1px solid {C_LINE};">
+        {_label("Start date")}<div style="{lab}">{_e(c["start_date"])}</div>
+      </td>
+      <td class="em-stack" width="50%" valign="top" style="padding:14px 0 12px;border-bottom:1px solid {C_LINE};">
+        {_label("End date")}<div style="{lab}">{_e(c["end_date"])}</div>
+      </td>
+    </tr>
+    <tr>
+      <td class="em-stack" width="50%" valign="top" style="padding:14px 10px 14px 0;">
+        {_label("Duration")}<div style="{lab}">{c["days"]} day{"s" if c["days"] != 1 else ""} / {c["nights"]} night{"s" if c["nights"] != 1 else ""}</div>
+      </td>
+      <td class="em-stack" width="50%" valign="top" style="padding:14px 0;">
+        {_label("Guests")}<div style="{lab}">{_e(c["guests"]) or "Not specified"}</div>
+      </td>
+    </tr>
+  </table>
+</td></tr>
+</table>"""
+
+
+def _email_shell(c, preheader, content):
+    """The sand + gold frame (header with logo, footer with contacts) around any email."""
+    b = EMAIL_BRAND
+    phones = " &nbsp;&middot;&nbsp; ".join(
+        f'<a href="tel:{link}" style="color:{C_INK};text-decoration:none;font-weight:bold;">{label}</a>'
+        for label, link in b["phones"]
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{_e(b["name"])}</title>
+<style>
+  body {{ margin:0; padding:0; background:{C_PAGE}; -webkit-text-size-adjust:100%; }}
+  a {{ color:{C_GOLD}; }}
+  @media only screen and (max-width:620px) {{
+    .em-card {{ width:100% !important; border-radius:22px !important; }}
+    .em-pad {{ padding:26px 20px !important; }}
+    .em-stack {{ display:block !important; width:100% !important; padding-right:0 !important; }}
+    .em-btn {{ display:block !important; text-align:center !important; margin:0 0 10px 0 !important; }}
+  }}
+</style></head>
+<body style="margin:0;padding:0;background:{C_PAGE};">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;color:{C_PAGE};">{_e(preheader)}</div>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="{C_PAGE}" style="background:{C_PAGE};">
+<tr><td align="center" style="padding:32px 12px;">
+
+<table role="presentation" class="em-card" width="600" cellpadding="0" cellspacing="0" border="0"
+       style="width:600px;max-width:600px;background:{C_CARD};border:1px solid #d9c18f;border-radius:28px;overflow:hidden;">
+
+  <!-- HEADER -->
+  <tr><td align="center" bgcolor="{C_SAND}" style="background:{C_SAND};padding:30px 24px 22px;border-bottom:1px solid #d9c18f;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center">
+      <tr>
+        <td style="width:26px;border-top:1px solid {C_GOLD};font-size:0;line-height:0;">&nbsp;</td>
+        <td style="padding:0 10px;font-family:'Brush Script MT','Segoe Script',Georgia,serif;font-style:italic;font-size:18px;color:{C_GOLD};white-space:nowrap;">Plan your trip with us</td>
+        <td style="width:26px;border-top:1px solid {C_GOLD};font-size:0;line-height:0;">&nbsp;</td>
+      </tr>
+    </table>
+  </td></tr>
+
+  <!-- BODY -->
+  <tr><td class="em-pad" style="padding:36px 40px 8px;font-family:Georgia,serif;color:{C_INK};">
+    {content}
+  </td></tr>
+
+  <!-- FOOTER -->
+  <tr><td align="center" bgcolor="{C_SAND}" style="background:{C_SAND};padding:26px 24px 28px;border-top:1px solid #d9c18f;font-family:Arial,Helvetica,sans-serif;color:{C_INK};">
+    <div style="font-family:Georgia,serif;font-size:18px;font-weight:bold;">{_e(b["name"])}</div>
+    <div style="font-size:13px;line-height:1.6;padding-top:6px;">Handcrafted journeys through Kerala and the Malabar coast.</div>
+    <div style="font-size:13px;line-height:1.9;padding-top:12px;">{phones}<br>
+      <a href="mailto:{b["email"]}" style="color:{C_GOLD};text-decoration:none;">{b["email"]}</a></div>
+    <div style="font-size:12px;padding-top:12px;">
+      <a href="{b["facebook"]}" style="color:{C_GOLD};text-decoration:none;">Facebook</a> &nbsp;&middot;&nbsp;
+      <a href="{b["instagram"]}" style="color:{C_GOLD};text-decoration:none;">Instagram</a> &nbsp;&middot;&nbsp;
+      <a href="{b["x"]}" style="color:{C_GOLD};text-decoration:none;">X</a> &nbsp;&middot;&nbsp;
+      <a href="https://wa.me/{b["whatsapp"]}" style="color:{C_GOLD};text-decoration:none;">WhatsApp</a>
+    </div>
+    <div style="font-size:11px;color:{C_MUTED};padding-top:14px;">&copy; {c["year"]} Malabaroutes. All rights reserved.</div>
+  </td></tr>
+
+</table>
+</td></tr></table>
+</body></html>"""
+
+
+# ------------------------------------------------------------
+# ADMIN EMAIL (what you receive)
+# ------------------------------------------------------------
+def _admin_email_html(c):
+    message_html = (
+        _e(c["message"]).replace("\n", "<br>")
+        if c["message"]
+        else f'<span style="color:{C_MUTED};">No message left.</span>'
+    )
+    email_line = (
+        f'<a href="mailto:{_e(c["email"])}" style="color:{C_INK};text-decoration:none;">{_icon(c, "mail")}{_e(c["email"])}</a>'
+        if c["email"]
+        else f'<span style="color:{C_MUTED};">{_icon(c, "mail")}No email given</span>'
+    )
+    reply_btn = (
+        _btn(f'mailto:{_e(c["email"])}?subject=Your%20Malabaroutes%20enquiry', "Reply by email", "transparent", C_INK, border=C_INK)
+        if c["email"]
+        else ""
+    )
+    reply_note = "You can reply to this email to reach the customer directly." if c["email"] else ""
+
+    content = f"""
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:14px;"><tr>
+  <td style="background:{C_INK};color:{C_SAND};font:bold 11px/1 Arial,Helvetica,sans-serif;letter-spacing:1.5px;text-transform:uppercase;padding:8px 14px;border-radius:50px;">New enquiry</td>
+</tr></table>
+
+<h1 style="margin:0 0 6px;font:bold 30px/1.2 Georgia,serif;color:{C_INK};">{_e(c["name"])} wants to plan a trip</h1>
+<p style="margin:0 0 26px;font:14px/1.6 Arial,Helvetica,sans-serif;color:{C_MUTED};">Received {_e(c["received_at"])} &middot; via {_e(c["channel"])}</p>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{C_SAND};border-radius:18px;margin-bottom:18px;">
+<tr><td style="padding:20px 22px;">
+  {_label("Customer")}
+  <div style="font:bold 20px/1.3 Georgia,serif;color:{C_INK};padding-top:8px;">{_e(c["name"])}</div>
+  <div style="font:15px/1.9 Arial,Helvetica,sans-serif;color:{C_INK};padding-top:6px;">
+    <a href="tel:{_e(c["phone"])}" style="color:{C_INK};text-decoration:none;font-weight:bold;">{_icon(c, "phone")}{_e(c["phone"])}</a><br>
+    {email_line}
+  </div>
+</td></tr></table>
+
+{_trip_block(c)}
+
+<div style="padding:26px 0 8px;">{_label("Message")}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+  <td style="border-left:3px solid {C_GOLD_LIGHT};background:{C_PANEL};padding:14px 18px;border-radius:0 14px 14px 0;font:16px/1.7 Georgia,serif;color:{C_INK};">{message_html}</td>
+</tr></table>
+
+<div style="margin:30px 0 14px;">
+  {_btn("tel:" + _e(c["phone"]), "Call now", C_INK, "#ffffff")}
+  {_btn("https://wa.me/" + c["phone_digits"], "WhatsApp", C_GOLD_LIGHT, C_INK)}
+  {reply_btn}
+</div>
+
+<p style="margin:0 0 30px;font:13px/1.6 Arial,Helvetica,sans-serif;color:{C_MUTED};">
+  This enquiry is also saved in your admin dashboard under <strong>Booking Enquiries</strong>. {reply_note}
+</p>
+"""
+    return _email_shell(c, f"New enquiry from {c['name']} ({c['phone']})", content)
+
+
+def _admin_email_text(c):
+    return (
+        "New booking enquiry from the website\n\n"
+        f"Name: {c['name']}\n"
+        f"Phone: {c['phone']}\n"
+        f"Email: {c['email'] or '-'}\n"
+        f"Package/Interest: {c['package'] or '-'}\n"
+        f"Start date: {c['start_date']}\n"
+        f"End date: {c['end_date']}\n"
+        f"Guests: {c['guests'] or '-'}\n"
+        f"Received: {c['received_at']} (via {c['channel']})\n\n"
+        f"Message:\n{c['message'] or '-'}\n"
+    )
+
+
+# ------------------------------------------------------------
+# CUSTOMER EMAIL (what the visitor receives)
+# ------------------------------------------------------------
+def _customer_email_html(c):
+    first = _e(c["name"].split()[0]) if c["name"] else "there"
+
+    def step(n, title, text):
+        return f"""
+<tr>
+  <td width="44" valign="top" style="padding:0 0 18px;">
+    <div style="width:32px;height:32px;line-height:32px;text-align:center;background:{C_INK};color:{C_SAND};border-radius:50%;font:bold 14px/32px Arial,Helvetica,sans-serif;">{n}</div>
+  </td>
+  <td valign="top" style="padding:0 0 18px;">
+    <div style="font:bold 17px/1.3 Georgia,serif;color:{C_INK};">{title}</div>
+    <div style="font:14px/1.6 Arial,Helvetica,sans-serif;color:{C_MUTED};padding-top:3px;">{text}</div>
+  </td>
+</tr>"""
+
+    message_block = ""
+    if c["message"]:
+        message_block = f"""
+<div style="padding:24px 0 8px;">{_label("Your message")}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+  <td style="border-left:3px solid {C_GOLD_LIGHT};background:{C_PANEL};padding:14px 18px;border-radius:0 14px 14px 0;font:16px/1.7 Georgia,serif;color:{C_INK};">{_e(c["message"]).replace(chr(10), "<br>")}</td>
+</tr></table>"""
+
+    content = f"""
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto 18px;"><tr>
+  <td align="center" width="64" height="64" bgcolor="#2e7d32" style="width:64px;height:64px;border-radius:32px;background:#2e7d32;color:#ffffff;font:bold 34px/64px Arial,Helvetica,sans-serif;text-align:center;">&#10003;</td>
+</tr></table>
+
+<h1 style="margin:0 0 10px;text-align:center;font:bold 30px/1.2 Georgia,serif;color:{C_INK};">Thank you, {first}!</h1>
+<p style="margin:0 0 28px;text-align:center;font:16px/1.7 Georgia,serif;color:{C_INK};">
+  We&rsquo;ve received your enquiry and our team will get back to you shortly to plan your trip.
+</p>
+
+<div style="padding:0 0 10px;">{_label("Your trip details")}</div>
+{_trip_block(c)}
+{message_block}
+
+<div style="padding:32px 0 14px;">{_label("What happens next")}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+  {step(1, "We review your request", "Our travel experts look at your dates, guests and the package you picked.")}
+  {step(2, "We contact you", "Expect a call or message on <strong>" + _e(c["phone"]) + "</strong> with a tailored plan and price.")}
+  {step(3, "You travel stress-free", "Once you confirm, we take care of everything, from stays to local guides.")}
+</table>
+
+<div style="margin:12px 0 14px;text-align:center;">
+  {_btn("https://wa.me/" + EMAIL_BRAND["whatsapp"], "Chat on WhatsApp", C_GOLD_LIGHT, C_INK)}
+  {_btn("tel:" + EMAIL_BRAND["phones"][0][1], "Call us", C_INK, "#ffffff")}
+</div>
+
+<p style="margin:0 0 30px;text-align:center;font:13px/1.6 Arial,Helvetica,sans-serif;color:{C_MUTED};">
+  In a hurry? Just reply to this email or message us on WhatsApp.
+</p>
+"""
+    return _email_shell(c, "We've received your enquiry. Our team will contact you shortly.", content)
+
+
+def _customer_email_text(c):
+    return (
+        f"Hello {c['name']},\n\n"
+        "Thank you for choosing Malabaroutes! We have received your enquiry and our team "
+        "will contact you shortly.\n\n"
+        "Your trip details\n"
+        "-----------------\n"
+        f"Package/Interest: {c['package'] or '-'}\n"
+        f"Start date: {c['start_date']}\n"
+        f"End date: {c['end_date']}\n"
+        f"Guests: {c['guests'] or '-'}\n"
+        f"Message: {c['message'] or '-'}\n\n"
+        f"Questions? Call {EMAIL_BRAND['phones'][0][0]} or WhatsApp "
+        f"https://wa.me/{EMAIL_BRAND['whatsapp']}\n\n"
+        "Warm regards,\nMalabaroutes\n"
+        "Plan your trip with us\n"
+    )
+
+
+# ------------------------------------------------------------
+# helpers: context + sending
+# ------------------------------------------------------------
+def _booking_email_context(request, data, start, end):
+    digits = re.sub(r"\D", "", data["phone"])
+    if len(digits) == 10:          # local Indian number -> add country code for wa.me
+        digits = "91" + digits
+
+    # Only the "Malabaroutes" logo link needs a public URL. If your site is not
+    # public yet, set EMAIL_ASSET_BASE_URL in settings.py (optional).
+    base = str(getattr(settings, "EMAIL_ASSET_BASE_URL", "") or "").rstrip("/")
+
+    def absolute(path):
+        return base + path if base else request.build_absolute_uri(path)
+
+    days = (end - start).days + 1
+    return {
+        "name": data["name"],
+        "phone": data["phone"],
+        "phone_digits": digits,
+        "email": data["email"],
+        "package": data["package"],
+        "guests": data["guests"],
+        "message": data["message"],
+        "channel": data["channel"],
+        "start_date": start.strftime("%a, %d %b %Y"),
+        "end_date": end.strftime("%a, %d %b %Y"),
+        "days": days,
+        "nights": max(days - 1, 0),
+        "received_at": timezone.localtime().strftime("%d %b %Y, %I:%M %p"),
+        "year": timezone.localdate().year,
+        "site_url": absolute("/"),
+    }
+
+
+def _static_file_path(rel_path):
+    """Find a static file in dev (finders) or in STATIC_ROOT (after collectstatic)."""
+    path = finders.find(rel_path)
+    if isinstance(path, (list, tuple)):
+        path = path[0] if path else None
+    if path:
+        return path
+    root = getattr(settings, "STATIC_ROOT", None)
+    if root:
+        candidate = os.path.join(str(root), rel_path)
+        if os.path.exists(candidate):
+            return candidate
+    return None
+
+
+def _send_html_mail(subject, text_body, html_body, to, reply_to=None, images=()):
+    _, addr = parseaddr(settings.DEFAULT_FROM_EMAIL)
+    from_email = formataddr(("Malabaroutes", addr or settings.DEFAULT_FROM_EMAIL))
+    msg = EmailMultiAlternatives(
+        subject=subject,
+        body=text_body,
+        from_email=from_email,
+        to=[to],
+        reply_to=[reply_to] if reply_to else None,
+    )
+    msg.attach_alternative(html_body, "text/html")
+
+    # Embed the images inside the email (referenced as cid:malabar_<name>)
+    msg.mixed_subtype = "related"
+    for name in images:
+        path = _static_file_path(EMAIL_IMAGE_FILES[name])
+        if not path:
+            continue
+        with open(path, "rb") as f:
+            img = MIMEImage(f.read())
+        img.add_header("Content-ID", f"<malabar_{name}>")
+        img.add_header("Content-Disposition", "inline", filename=os.path.basename(path))
+        msg.attach(img)
+
+    msg.send(fail_silently=False)
+
+
+# ------------------------------------------------------------
+# THE VIEW
+# ------------------------------------------------------------
 @require_POST
 def booking_email(request):
     data = {
@@ -1651,6 +2104,20 @@ def booking_email(request):
     data["package"] = data["package"][:150]
     data["message"] = data["message"][:2000]
 
+    # ---- Duplicate guard: the same enquiry sent twice within 10 seconds
+    #      (double click / double submit) is ignored, so nobody gets 2 emails ----
+    fingerprint = "|".join([
+        data["phone"], data["email"].lower(), data["package"],
+        data["start_date"], data["end_date"], data["guests"], data["message"],
+        data["channel"],
+    ])
+    lock_key = "booking_enquiry_" + hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()
+    try:
+        if not cache.add(lock_key, 1, 10):
+            return JsonResponse({"ok": True, "saved": True, "duplicate": True})
+    except Exception:
+        logger.exception("Duplicate guard skipped (cache problem)")
+
     # 1) Always save the enquiry first so the lead is never lost
     saved = _save_booking_enquiry(data)
 
@@ -1658,44 +2125,58 @@ def booking_email(request):
     if data["channel"] == "whatsapp":
         return JsonResponse({"ok": True, "saved": saved})
 
-    # 3) Email notification
-    body = (
-        f"New booking enquiry from the website\n\n"
-        f"Name: {data['name']}\n"
-        f"Phone: {data['phone']}\n"
-        f"Email: {data['email'] or '-'}\n"
-        f"Package/Interest: {data['package'] or '-'}\n"
-        f"Start date: {data['start_date']}\n"
-        f"End date: {data['end_date']}\n"
-        f"Guests: {data['guests'] or '-'}\n\n"
-        f"Message:\n{data['message'] or '-'}\n"
+    ctx = _booking_email_context(request, data, start, end)
+
+    # 3) Email to the ADMIN (reply-to = the customer, so "Reply" goes to them)
+    raw_recipient = (
+        getattr(settings, "BOOKING_NOTIFY_EMAIL", "")
+        or getattr(settings, "EMAIL_HOST_USER", "")
+        or settings.DEFAULT_FROM_EMAIL
     )
-
-    recipient = getattr(settings, "BOOKING_NOTIFY_EMAIL", settings.DEFAULT_FROM_EMAIL)
-
+    # keep only the plain address ("Name <a@b.com>" -> "a@b.com")
+    recipient = parseaddr(str(raw_recipient))[1] or str(raw_recipient)
+    logger.warning("Booking enquiry: sending admin email to %s", recipient)
     try:
-        send_mail(
-            subject=f"Booking enquiry - {data['name']}",
-            message=body,
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[recipient],
-            fail_silently=False,
-        )
+        _send_html_mail(
+            subject=f"New booking enquiry - {data['name']}",
+            text_body=_admin_email_text(ctx),
+            html_body=_admin_email_html(ctx),
+            to=recipient,
+            reply_to=data["email"] or None,
+                    )
     except Exception:
-        if saved:
-            # Enquiry is stored, so don't scare the visitor
-            return JsonResponse({"ok": True, "saved": True})
-        return JsonResponse(
-            {"ok": False, "error": "Could not send your enquiry. Please try WhatsApp."},
-            status=500,
-        )
+        logger.exception("Admin booking email failed")
+        try:
+            cache.delete(lock_key)      # let the visitor try again
+        except Exception:
+            pass
+        if not saved:
+            return JsonResponse(
+                {"ok": False, "error": "Could not send your enquiry. Please try WhatsApp."},
+                status=500,
+            )
+        # enquiry is stored, so don't scare the visitor
+
+    # 4) Confirmation email to the CUSTOMER (only if they gave an email;
+    #    a failure here must never break the booking)
+    if data["email"]:
+        try:
+            _send_html_mail(
+                subject="We've received your enquiry - Malabaroutes",
+                text_body=_customer_email_text(ctx),
+                html_body=_customer_email_html(ctx),
+                to=data["email"],
+                reply_to=EMAIL_BRAND["email"],
+                            )
+        except Exception:
+            logger.exception("Customer confirmation email failed")
 
     return JsonResponse({"ok": True, "saved": saved})
- 
- 
 
-def booking_packages(request):
-    return {"booking_packages": TourPackage.objects.order_by("-created_at")}
+
+# ------------------------------------------------------------
+# context processor
+# ------------------------------------------------------------
 def booking_packages(request):
     cats = {}
     for c in TourPackage.objects.exclude(category="").values_list("category", flat=True):
@@ -1718,8 +2199,6 @@ def booking_packages(request):
             key=lambda x: x["label"].lower(),
         ),
     }
-
-
 import re
 
 from django.shortcuts import render
