@@ -18,7 +18,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Marcellus&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- EB Garamond now includes ITALIC (used by the motto under the logo) -->
+    <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,500;1,600&display=swap" rel="stylesheet">
+    <!-- Extra ITALIC fonts for the motto variants -->
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,500;1,600&family=Cormorant+Garamond:ital,wght@1,500;1,600;1,700&family=Lora:ital,wght@1,500;1,600&family=Libre+Baskerville:ital@1&family=Crimson+Text:ital,wght@1,400;1,600&display=swap" rel="stylesheet">
 
     <!-- Template CSS -->
     <link href="{% static 'malabar-static/css/bootstrap.min.css' %}" rel="stylesheet" media="screen">
@@ -1115,6 +1118,122 @@
         border-radius: 10px;
     }
 }
+
+    /* =====================================================================
+       MOTTO UNDER THE LOGO - 6 ITALIC STYLES
+       In the navbar, change  class="brand-motto motto-1"  to motto-2 ... motto-6
+       1 Playfair gold            4 Baskerville on dark pill
+       2 Cormorant bold ink       5 Crimson gold shimmer
+       3 Lora gold + ornaments     6 Playfair in gold outline pill
+       ===================================================================== */
+    .main-header .navbar-brand {
+        display: flex !important;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+    }
+
+    .brand-motto {
+        display: inline-block;
+        position: relative;
+        font-family: 'Playfair Display', Georgia, serif;
+        font-style: italic !important;       /* always italic */
+        font-weight: 500;
+        font-size: 14px;
+        line-height: 1;
+        white-space: nowrap;
+        color: var(--theme-gold);
+    }
+
+    /* ---------- 1  Playfair, gold, thin line above ---------- */
+    .brand-motto.motto-1 { font-size: 14px; letter-spacing: .5px; }
+
+    /* ---------- 2  Cormorant, large, ink, lines either side ---------- */
+    .brand-motto.motto-2 {
+        display: flex; align-items: center; gap: 8px;
+        font-family: 'Cormorant Garamond', Georgia, serif;
+        font-weight: 700; font-size: 17px; letter-spacing: .4px;
+        color: var(--theme-ink);
+    }
+
+    /* ---------- 3  Lora, gold, leaf ornaments either side ---------- */
+    .brand-motto.motto-3 {
+        font-family: 'Lora', Georgia, serif;
+        font-weight: 500; font-size: 13px; letter-spacing: .4px;
+    }
+    .brand-motto.motto-3::before { content: "\2766\00a0"; font-style: normal; }
+    .brand-motto.motto-3::after  { content: "\00a0\2766"; font-style: normal; }
+
+    /* ---------- 4  Baskerville italic, sand text on a dark pill ---------- */
+    .brand-motto.motto-4 {
+        font-family: 'Libre Baskerville', Georgia, serif;
+        font-size: 11.5px; letter-spacing: .5px;
+        padding: 6px 15px 7px; border-radius: 50px;
+        background: var(--theme-ink); color: var(--theme-sand);
+        box-shadow: 0 3px 10px rgba(43, 33, 18, .30);
+    }
+
+    /* ---------- 5  Crimson, gold shimmer sweep ---------- */
+    .brand-motto.motto-5 {
+        font-family: 'Crimson Text', Georgia, serif;
+        font-weight: 600; font-size: 17px; letter-spacing: .5px; padding-bottom: 3px;
+        color: transparent;
+        background-image: linear-gradient(100deg, #8a6410 0%, #a97a14 35%, #f3d98a 50%, #a97a14 65%, #8a6410 100%);
+        background-size: 250% 100%; background-position: 100% 0;
+        -webkit-background-clip: text; background-clip: text;
+        -webkit-text-fill-color: transparent;
+        animation: mottoShimmer 4s ease-in-out infinite;
+    }
+    @keyframes mottoShimmer {
+        0%   { background-position: 100% 0; }
+        60%  { background-position: 0 0; }
+        100% { background-position: 0 0; }
+    }
+
+    /* ---------- 6  Playfair, ink text in a thin gold outline pill ---------- */
+    .brand-motto.motto-6 {
+        font-size: 12.5px; letter-spacing: .4px;
+        padding: 5px 15px 6px; border-radius: 50px;
+        border: 1.5px solid var(--theme-gold);
+        color: var(--theme-ink);
+        background: rgba(255, 255, 255, .25);
+    }
+
+    /* ---------- footer (plain italic, dark ink, left aligned) ---------- */
+    .footer-main .footer-logo .brand-motto {
+        display: block; margin: 8px 0 0; padding: 0;
+        font-size: 17px; letter-spacing: .3px; text-align: left;
+        color: var(--theme-ink) !important;
+    }
+
+    /* ---------- tablet / small laptop ---------- */
+    @media (min-width: 992px) and (max-width: 1199px) {
+        .brand-motto.motto-1 { font-size: 11.5px; }
+        .brand-motto.motto-2 { font-size: 13px; }
+        .brand-motto.motto-3 { font-size: 11px; }
+        .brand-motto.motto-4 { font-size: 9.5px; padding: 5px 11px 6px; }
+        .brand-motto.motto-5 { font-size: 13px; }
+        .brand-motto.motto-6 { font-size: 10.5px; padding: 4px 11px 5px; }
+        .brand-motto.motto-3::before, .brand-motto.motto-3::after { display: none; }
+    }
+
+    /* ---------- mobile ---------- */
+    @media (max-width: 991px) {
+        .brand-motto.motto-1 { font-size: 11.5px; }
+        .brand-motto.motto-2 { font-size: 13px; }
+        .brand-motto.motto-3 { font-size: 11px; }
+        .brand-motto.motto-4 { font-size: 9.5px; padding: 4px 11px 5px; }
+        .brand-motto.motto-5 { font-size: 13px; }
+        .brand-motto.motto-6 { font-size: 10.5px; padding: 4px 11px 5px; }
+    }
+    @media (max-width: 380px) {
+        .brand-motto.motto-3::before, .brand-motto.motto-3::after { display: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .brand-motto.motto-5 { animation: none; background-position: 50% 0; }
+    }
 </style>
 
     {% block extra_css %}{% endblock %}
@@ -1137,6 +1256,8 @@
                 <div class="container">
                     <a class="navbar-brand" href="{% url 'home' %}">
                         <img src="{% static 'malabar-static/logo3.png' %}" alt="Malabaroutes">
+                        <!-- CHOOSE THE ITALIC STYLE: change motto-1 to motto-2 ... motto-6 -->
+                        <span class="brand-motto motto-1">Plan your trip with us</span>
                     </a>
 
                     <div class="collapse navbar-collapse main-menu">
@@ -1270,6 +1391,7 @@
                     <div class="about-footer">
                         <div class="footer-logo">
                             <img src="{% static 'malabar-static/logo3.png' %}" alt="Malabaroutes">
+                            <p class="brand-motto">Plan your trip with us</p>
                         </div>
                         <div class="about-footer-content">
                             <p>Handcrafted journeys through Kerala and the Malabar coast.</p>
