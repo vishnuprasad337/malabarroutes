@@ -1632,6 +1632,7 @@ def _save_booking_enquiry(data):
 # ============================================================
 NAME_RE = re.compile(r"[^\W\d_]+(?:[ .'’\-]+[^\W\d_]+)*\.?")   # letters only, no digits
 PHONE_RE = re.compile(r"\+?\d{7,15}")
+_SEQUENCES = "01234567890123456789"   # catches 1234567890, 0123456789 ...
 
 
 def valid_name(value):
@@ -1640,9 +1641,31 @@ def valid_name(value):
 
 
 def clean_phone(value):
-    """Return the phone as digits (optional leading +), or None if invalid."""
+    """Return a cleaned phone number, or None if invalid / obviously fake."""
     cleaned = re.sub(r"[\s\-()]", "", value)
-    return cleaned if PHONE_RE.fullmatch(cleaned) else None
+    if not PHONE_RE.fullmatch(cleaned):
+        return None
+
+    digits = cleaned.lstrip("+")
+
+    # Indian numbers: +91XXXXXXXXXX, 91XXXXXXXXXX or a plain 10-digit number
+    is_indian = len(digits) == 10 or (
+        digits.startswith("91") and len(digits) == 12
+    )
+    if is_indian:
+        national = digits[-10:]
+        if not re.fullmatch(r"[6-9]\d{9}", national):   # real mobiles start with 6-9
+            return None
+    else:
+        national = digits
+
+    # Fake patterns: 9999999999, 9898989898, 1234567890, 9876543210
+    if len(set(national)) <= 2:
+        return None
+    if national in _SEQUENCES or national in _SEQUENCES[::-1]:
+        return None
+
+    return cleaned
 
 
 # ============================================================
@@ -2062,6 +2085,21 @@ def booking_email(request):
     def bad(msg):
         return JsonResponse({"ok": False, "error": msg}, status=400)
 
+    # Honeypot: real visitors never fill this hidden field
+    if request.POST.get("website"):
+        return JsonResponse({"ok": True, "saved": True})
+
+    # Rate limit: max 5 enquiries per hour per IP
+    ip = request.META.get("HTTP_X_FORWARDED_FOR", request.META.get("REMOTE_ADDR", "")).split(",")[0].strip()
+    rl_key = f"booking_rl_{ip}"
+    try:
+        count = cache.get(rl_key, 0)
+        if count >= 5:
+            return bad("Too many enquiries. Please try again later or contact us on WhatsApp.")
+        cache.set(rl_key, count + 1, 3600)
+    except Exception:
+        logger.exception("Rate limit skipped (cache problem)")
+
     # ---- Name ----
     if not data["name"]:
         return bad("Name is required.")
@@ -2073,7 +2111,7 @@ def booking_email(request):
         return bad("Phone number is required.")
     phone = clean_phone(data["phone"])
     if not phone:
-        return bad("Please enter a valid phone number (7 to 15 digits).")
+        return bad("Please enter a valid phone number (include the country code if outside India).")
     data["phone"] = phone
 
     # ---- Email (optional, but must be valid if given) ----
@@ -2099,6 +2137,10 @@ def booking_email(request):
     if data["guests"]:
         if not data["guests"].isdigit() or not (1 <= int(data["guests"]) <= 100):
             return bad("Please enter a valid number of guests.")
+
+    # ---- Package (OPTIONAL: delete these 2 lines if a package may be left empty) ----
+    if not data["package"]:
+        return bad("Please select a package.")
 
     # ---- Keep free-text fields to a sane length ----
     data["package"] = data["package"][:150]
@@ -2143,7 +2185,7 @@ def booking_email(request):
             html_body=_admin_email_html(ctx),
             to=recipient,
             reply_to=data["email"] or None,
-                    )
+        )
     except Exception:
         logger.exception("Admin booking email failed")
         try:
@@ -2167,13 +2209,11 @@ def booking_email(request):
                 html_body=_customer_email_html(ctx),
                 to=data["email"],
                 reply_to=EMAIL_BRAND["email"],
-                            )
+            )
         except Exception:
             logger.exception("Customer confirmation email failed")
 
     return JsonResponse({"ok": True, "saved": saved})
-
-
 # ------------------------------------------------------------
 # context processor
 # ------------------------------------------------------------

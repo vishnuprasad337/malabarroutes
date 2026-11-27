@@ -377,6 +377,15 @@
     }
     .bk-success-btn:hover { background: #c9972b; }
 
+    /* ---------- Error modal ---------- */
+    #bookingError { z-index: 2100; }   /* above the booking modal */
+    .bk-error-icon {
+        width: 76px; height: 76px; margin: 0 auto 20px;
+        border-radius: 50%; background: #fdeaea; color: #c62828;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 34px;
+    }
+
     /* ---------- Navbar on small laptops / large tablets (992px to 1199px) ---------- */
     @media (min-width: 992px) and (max-width: 1199px) {
         .main-header {
@@ -1416,6 +1425,10 @@
 
             <form id="bookingForm" novalidate>
                 {% csrf_token %}
+                <!-- Honeypot: hidden from real visitors, bots fill it and get ignored -->
+                <div style="position:absolute;left:-9999px;" aria-hidden="true">
+                    <input type="text" name="website" tabindex="-1" autocomplete="off">
+                </div>
                 <div class="bk-grid">
                     <div>
                         <label for="bkName">Full name *</label>
@@ -1434,7 +1447,7 @@
                         <input type="number" id="bkGuests" name="guests" min="1" value="2">
                     </div>
                     <div class="full">
-                        <label id="bkPackageLabel">Package / Interest</label>
+                        <label id="bkPackageLabel">Package / Interest *</label>
                         <!-- hidden input keeps the same name="package", so the Django view needs no change -->
                         <input type="hidden" id="bkPackage" name="package" value="">
                         <div class="bk-dd" id="bkDropdown">
@@ -1480,6 +1493,16 @@
             <h3 id="bkSuccessTitle">Enquiry Sent!</h3>
             <p>Thank you for choosing us. We've received your enquiry by email. Press send in WhatsApp to chat with us directly.</p>
             <button type="button" class="bk-success-btn" data-success-close>OK</button>
+        </div>
+    </div>
+
+    <!-- Error Modal -->
+    <div class="bk-overlay" id="bookingError" aria-hidden="true">
+        <div class="bk-success-box" role="alertdialog" aria-modal="true" aria-labelledby="bkErrorTitle">
+            <div class="bk-error-icon"><i class="fa-solid fa-xmark"></i></div>
+            <h3 id="bkErrorTitle">Something went wrong</h3>
+            <p id="bkErrorText"></p>
+            <button type="button" class="bk-success-btn" data-error-close>OK</button>
         </div>
     </div>
 
@@ -1609,11 +1632,13 @@
 <!-- Booking modal logic -->
 <script>
     (function () {
-        var WA_NUMBER = "+91 9526220085"; // <-- your WhatsApp number: country code + number, no + or spaces
+        var WA_NUMBER = "919526220085"; // country code + number, digits only (no + or spaces)
         var EMAIL_URL = "{% url 'booking_email' %}";
 
         var modal = document.getElementById('bookingModal');
         var successModal = document.getElementById('bookingSuccess');
+        var errorModal = document.getElementById('bookingError');
+        var errorText = document.getElementById('bkErrorText');
         var form = document.getElementById('bookingForm');
         var statusEl = document.getElementById('bkStatus');
         var submitBtn = document.getElementById('bkSubmit');
@@ -1706,6 +1731,17 @@
             if (successModal) successModal.classList.remove('open');
             document.body.style.overflow = '';
         }
+        function showError(msg) {
+            setStatus('');
+            if (errorText) errorText.textContent = msg || 'Please try again.';
+            if (errorModal) errorModal.classList.add('open');
+            document.body.style.overflow = 'hidden';
+        }
+        function closeError() {
+            if (errorModal) errorModal.classList.remove('open');
+            // the booking form is still open behind the popup, so keep the page locked
+            document.body.style.overflow = modal.classList.contains('open') ? 'hidden' : '';
+        }
 
         // Delegated, so it also works for the cloned mobile (SlickNav) menu
         document.addEventListener('click', function (e) {
@@ -1717,9 +1753,11 @@
             }
             if (e.target.closest('[data-booking-close]') || e.target === modal) closeModal();
             if (e.target.closest('[data-success-close]') || e.target === successModal) closeSuccess();
+            if (e.target.closest('[data-error-close]') || e.target === errorModal) closeError();
         });
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape') {
+                if (errorModal && errorModal.classList.contains('open')) { closeError(); return; }
                 if (ddWrap.classList.contains('open')) { closeDropdown(); return; }
                 closeModal();
                 closeSuccess();
@@ -1728,23 +1766,58 @@
 
         function val(name) { return form.elements[name].value.trim(); }
 
+        // Same rules as clean_phone() in views.py
+        function isValidPhone(value) {
+            var c = value.replace(/[\s\-()]/g, '');
+            if (!/^\+?\d{7,15}$/.test(c)) return false;
+
+            var d = c.replace(/^\+/, '');
+            var national = d;
+
+            // Indian numbers: +91XXXXXXXXXX, 91XXXXXXXXXX or a plain 10-digit number
+            var isIndian = d.length === 10 || (d.indexOf('91') === 0 && d.length === 12);
+            if (isIndian) {
+                national = d.slice(-10);
+                if (!/^[6-9]\d{9}$/.test(national)) return false;   // real mobiles start with 6-9
+            }
+
+            // Fake patterns: 9999999999, 9898989898, 1234567890, 9876543210
+            var distinct = {};
+            national.split('').forEach(function (ch) { distinct[ch] = true; });
+            if (Object.keys(distinct).length <= 2) return false;
+
+            var seq = '01234567890123456789';
+            var rev = seq.split('').reverse().join('');
+            if (seq.indexOf(national) !== -1 || rev.indexOf(national) !== -1) return false;
+
+            return true;
+        }
+
         function validate() {
             if (!val('name') || !val('phone')) {
-                setStatus('Please enter your name and phone number.', 'err');
+                showError('Please enter your name and phone number.');
+                return false;
+            }
+            if (!isValidPhone(val('phone'))) {
+                showError('Please enter a valid phone number (include the country code if outside India).');
+                return false;
+            }
+            if (!val('package')) {
+                showError('Please select a package.');
                 return false;
             }
             if (!val('start_date') || !val('end_date')) {
-                setStatus('Please select your start and end dates.', 'err');
+                showError('Please select your start and end dates.');
                 return false;
             }
             if (val('end_date') < val('start_date')) {
-                setStatus('End date cannot be before the start date.', 'err');
+                showError('End date cannot be before the start date.');
                 return false;
             }
             return true;
         }
 
-        // ONE button: saves + emails the enquiry, and opens WhatsApp
+        // ONE button: saves + emails the enquiry, then opens WhatsApp ONLY if the server accepted it
         submitBtn.addEventListener('click', function () {
             if (!validate()) return;
 
@@ -1761,11 +1834,24 @@
             if (val('guests'))  lines.push('Guests: ' + val('guests'));
             if (val('message')) lines.push('Message: ' + val('message'));
 
-            // Open WhatsApp right away (inside the click, so browsers don't block it)
             var waUrl = 'https://wa.me/' + WA_NUMBER + '?text=' + encodeURIComponent(lines.join('\n'));
-            window.open(waUrl, '_blank', 'noopener');
 
-            // Save + email through Django
+            // Open a blank tab right now (inside the click, so browsers don't block it).
+            // It is pointed to WhatsApp only after the server says OK, and closed if not.
+            var waWin = window.open('', '_blank');
+            if (waWin) { try { waWin.opener = null; } catch (err) {} }
+
+            function openWhatsApp() {
+                if (waWin && !waWin.closed) {
+                    waWin.location.href = waUrl;
+                } else {
+                    window.open(waUrl, '_blank');   // popup was blocked: try again
+                }
+            }
+            function closeBlankTab() {
+                if (waWin && !waWin.closed) waWin.close();
+            }
+
             submitBtn.disabled = true;
             setStatus('Sending your enquiry...', '');
 
@@ -1777,19 +1863,26 @@
                 body: fd,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' }
             })
-            .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+            .then(function (r) {
+                return r.json()
+                    .then(function (d) { return { ok: r.ok, d: d }; })
+                    .catch(function () { return { ok: false, d: {} }; });
+            })
             .then(function (res) {
                 if (res.ok && res.d.ok) {
                     setStatus('');
                     form.reset();
                     chooseOption('', '');   // reset the custom dropdown too
+                    openWhatsApp();
                     showSuccess();
                 } else {
-                    setStatus(res.d.error || 'We could not email your enquiry, but WhatsApp has opened.', 'err');
+                    closeBlankTab();
+                    showError(res.d.error || 'We could not send your enquiry. Please try again or contact us on WhatsApp.');
                 }
             })
             .catch(function () {
-                setStatus('Network error. Please continue on WhatsApp.', 'err');
+                closeBlankTab();
+                showError('Network error. Please check your connection and try again.');
             })
             .finally(function () { submitBtn.disabled = false; });
         });
