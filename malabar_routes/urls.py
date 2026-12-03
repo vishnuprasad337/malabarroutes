@@ -76,7 +76,7 @@ urlpatterns = [
 
     # Django built-in admin
     path(
-        "django-admin/",
+        "admin/",
         admin.site.urls,
     ),
 
