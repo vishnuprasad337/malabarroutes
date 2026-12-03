@@ -1,9 +1,11 @@
-﻿from django.db import models
-from django.utils.text import slugify
+﻿import html
+import re
 
-
+from django.db import models
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
+from django.utils.html import strip_tags
+from django.utils.text import slugify
 
 
 class OptimizedImageModel(models.Model):
@@ -44,12 +46,23 @@ def remove_image_variants(sender, instance, **kwargs):
         f = getattr(instance, field, None)
         if f and f.name:
             delete_variants(f)
-import re
 
-from django.db import models
-from django.utils.html import strip_tags
-from django.utils.text import slugify
-import html
+
+def make_unique_slug(instance, source_text, fallback="item"):
+    """
+    Build a slug from source_text that fits the model's slug field
+    (no 'value too long' errors) and is unique (adds -2, -3 ... if needed).
+    """
+    model = type(instance)
+    max_len = model._meta.get_field("slug").max_length
+    base = slugify(source_text)[: max_len - 10].strip("-") or fallback
+    slug, n = base, 2
+    while model.objects.filter(slug=slug).exclude(pk=instance.pk).exists():
+        suffix = f"-{n}"
+        slug = base[: max_len - len(suffix)] + suffix
+        n += 1
+    return slug
+
 
 class TourPackage(OptimizedImageModel):
     image_fields = ["main_image"]
@@ -61,7 +74,7 @@ class TourPackage(OptimizedImageModel):
     ]
 
     name = models.CharField(max_length=200)
-    slug = models.SlugField(unique=True, blank=True)
+    slug = models.SlugField(max_length=255, unique=True, blank=True)
     description = models.TextField()
     main_image = models.ImageField(upload_to="packages/")
     duration = models.CharField(max_length=100, blank=True, help_text="e.g. 7 Days / 6 Nights")
@@ -70,7 +83,7 @@ class TourPackage(OptimizedImageModel):
         max_length=20,
         choices=PACKAGE_TYPE_CHOICES,
         default="domestic",
-        help_text="Category of the tour package"
+        help_text="Category of the tour package",
     )
 
     # Free-text category used to group packages on the packages page
@@ -115,86 +128,8 @@ class TourPackage(OptimizedImageModel):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            base_slug = slugify(self.name)
-            slug = base_slug
-            counter = 1
-            while TourPackage.objects.filter(slug=slug).exists():
-                slug = f"{base_slug}-{counter}"
-                counter += 1
-            self.slug = slug
+            self.slug = make_unique_slug(self, self.name, "package")
         super().save(*args, **kwargs)
-
-
-
-# class TourPackage(OptimizedImageModel):
-#     image_fields = ["main_image"]
-
-#     name = models.CharField(max_length=200)
-#     slug = models.SlugField(unique=True, blank=True)
-#     description = models.TextField()
-#     main_image = models.ImageField(upload_to="packages/")
-#     duration = models.CharField(max_length=100, blank=True, help_text="e.g. 7 Days / 6 Nights")
-#     price_from = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
-#     highlights = models.TextField(blank=True, help_text="Key highlights, one per line")
-#     inclusions = models.TextField(blank=True, help_text="What is included, one per line")
-#     created_at = models.DateTimeField(auto_now_add=True)
-
-#     class Meta:
-#         ordering = ["-created_at"]
-#         verbose_name_plural = "Tour Packages"
-
-#     def __str__(self):
-#         return self.name
-
-#     @property
-#     def highlights_list(self):
-#         return [h.strip() for h in self.highlights.splitlines() if h.strip()]
-
-#     @property
-#     def inclusions_list(self):
-#         return [i.strip() for i in self.inclusions.splitlines() if i.strip()]
-
-#     def save(self, *args, **kwargs):
-#         if not self.slug:
-#             base_slug = slugify(self.name)
-#             slug = base_slug
-#             counter = 1
-#             while TourPackage.objects.filter(slug=slug).exists():
-#                 slug = f"{base_slug}-{counter}"
-#                 counter += 1
-#             self.slug = slug
-#         super().save(*args, **kwargs)
-
-
-
-
-# class Destination(OptimizedImageModel):
-#     image_fields = ["image"]
-
-#     name = models.CharField(max_length=200)
-#     slug = models.SlugField(unique=True, blank=True)
-#     description = models.TextField()
-#     image = models.ImageField(upload_to="destinations/")
-#     location = models.CharField(max_length=200, blank=True, help_text="Country or region")
-#     created_at = models.DateTimeField(auto_now_add=True)
-
-#     class Meta:
-#         ordering = ["-created_at"]
-#         verbose_name_plural = "Destinations"
-
-#     def __str__(self):
-#         return self.name
-
-#     def save(self, *args, **kwargs):
-#         if not self.slug:
-#             base_slug = slugify(self.name)
-#             slug = base_slug
-#             counter = 1
-#             while Destination.objects.filter(slug=slug).exists():
-#                 slug = f"{base_slug}-{counter}"
-#                 counter += 1
-#             self.slug = slug
-#         super().save(*args, **kwargs)
 
 
 class Destination(OptimizedImageModel):
@@ -210,21 +145,20 @@ class Destination(OptimizedImageModel):
     ]
 
     name = models.CharField(max_length=200)
-    slug = models.SlugField(unique=True, blank=True)
+    slug = models.SlugField(max_length=255, unique=True, blank=True)
     description = models.TextField()
     image = models.ImageField(upload_to="destinations/")
     location = models.CharField(
         max_length=200,
         blank=True,
-        help_text="Country or region"
+        help_text="Country or region",
     )
 
-    # New Field
     destination_type = models.CharField(
         max_length=20,
         choices=DESTINATION_TYPE_CHOICES,
         default=DOMESTIC,
-        help_text="Select destination type"
+        help_text="Select destination type",
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -238,13 +172,7 @@ class Destination(OptimizedImageModel):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            base_slug = slugify(self.name)
-            slug = base_slug
-            counter = 1
-            while Destination.objects.filter(slug=slug).exists():
-                slug = f"{base_slug}-{counter}"
-                counter += 1
-            self.slug = slug
+            self.slug = make_unique_slug(self, self.name, "destination")
         super().save(*args, **kwargs)
 
 
@@ -265,6 +193,7 @@ class DestinationImage(OptimizedImageModel):
 
     def __str__(self):
         return f"{self.destination.name} - image {self.pk}"
+
 
 class Category(models.Model):
     name = models.CharField(max_length=100, unique=True)
@@ -311,14 +240,9 @@ class Blog(OptimizedImageModel):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            base_slug = slugify(self.title)
-            slug = base_slug
-            counter = 1
-            while Blog.objects.filter(slug=slug).exists():
-                slug = f"{base_slug}-{counter}"
-                counter += 1
-            self.slug = slug
+            self.slug = make_unique_slug(self, self.title, "blog")
         super().save(*args, **kwargs)
+
 
 class Testimonial(OptimizedImageModel):
     image_fields = ["image"]
@@ -349,14 +273,14 @@ class ContactMessage(models.Model):
 
 
 class BookingEnquiry(models.Model):
-    name        = models.CharField(max_length=150)
-    phone       = models.CharField(max_length=20)
-    package     = models.CharField(max_length=200, blank=True, null=True)
-    start_date  = models.DateField()
-    end_date    = models.DateField()
-    adults      = models.PositiveIntegerField()
-    children    = models.PositiveIntegerField(default=0)
-    created_at  = models.DateTimeField(auto_now_add=True)
+    name = models.CharField(max_length=150)
+    phone = models.CharField(max_length=20)
+    package = models.CharField(max_length=200, blank=True, null=True)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    adults = models.PositiveIntegerField()
+    children = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         verbose_name_plural = "Booking Enquiries"
@@ -366,15 +290,11 @@ class BookingEnquiry(models.Model):
         return f"{self.name} - {self.package} ({self.created_at.date()})"
 
 
-
-from django.db import models
-from django.utils.text import slugify
- 
- 
 class Activity(OptimizedImageModel):
-    image_fields = ["image"]
     """Experiences / activities shown on the website (managed from admin)."""
- 
+
+    image_fields = ["image"]
+
     title = models.CharField(max_length=200)
     slug = models.SlugField(max_length=220, unique=True, blank=True)
     image = models.ImageField(upload_to="activities/", blank=True, null=True)
@@ -387,34 +307,19 @@ class Activity(OptimizedImageModel):
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
- 
+
     class Meta:
         ordering = ["order", "-created_at"]
         verbose_name = "Activity"
         verbose_name_plural = "Activities"
- 
+
     def __str__(self):
         return self.title
- 
+
     def save(self, *args, **kwargs):
         if not self.slug:
-            base = slugify(self.title) or "activity"
-            if base == "create":  # reserved: clashes with the create URL
-                base = "create-activity"
-            slug, n = base, 2
-            while Activity.objects.filter(slug=slug).exclude(pk=self.pk).exists():
-                slug = f"{base}-{n}"
-                n += 1
+            slug = make_unique_slug(self, self.title, "activity")
+            if slug == "create":  # reserved: clashes with the create URL
+                slug = make_unique_slug(self, "create-activity", "activity")
             self.slug = slug
         super().save(*args, **kwargs)
- 
-
-
-
-
-
-
-
-
-
-
