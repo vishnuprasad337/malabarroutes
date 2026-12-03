@@ -660,6 +660,9 @@ class BulkAddMixin:
                             if self.bulk_title_field:
                                 base = os.path.splitext(f.name)[0]
                                 title = base.replace("-", " ").replace("_", " ").strip().title() or "Untitled"
+                                max_len = self.model._meta.get_field(self.bulk_title_field).max_length
+                                if max_len:
+                                    title = title[:max_len].strip() or "Untitled"
                                 data[self.bulk_title_field] = title
                             if self.bulk_text_field:
                                 data[self.bulk_text_field] = ""
