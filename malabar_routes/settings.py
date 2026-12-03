@@ -142,15 +142,21 @@ MEDIA_ROOT = BASE_DIR / "media"
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 # NOTE: MAILERS has been removed. Django does not allow it together with EMAIL_* settings.
 
+import os
+
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = 'smtp.gmail.com'
 EMAIL_PORT = 587
 EMAIL_USE_TLS = True
-EMAIL_HOST_USER = 'msvishnu673@gmail.com'
-EMAIL_HOST_PASSWORD = 'dgfh vylw vuxb xwep' 
-DEFAULT_FROM_EMAIL = 'Malabaroutes <msvishnu673@gmail.com>'
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+DEFAULT_FROM_EMAIL = os.environ.get(
+    'DEFAULT_FROM_EMAIL',
+    f'Malabaroutes <{EMAIL_HOST_USER}>'
+)
 
 # Inbox that receives booking enquiries from the website booking modal
-BOOKING_NOTIFY_EMAIL = 'msvishnu673@gmail.com'
-RECAPTCHA_SITE_KEY ="6LdxduEtAAAAAEnhzJ2weYwFADRpKIij1yi3PZ4S"
-RECAPTCHA_SECRET_KEY ="6LdxduEtAAAAANHyHAenZ6lpdbl6lganW4jRHkMw"
+BOOKING_NOTIFY_EMAIL = os.environ.get('BOOKING_NOTIFY_EMAIL', EMAIL_HOST_USER)
+
+RECAPTCHA_SITE_KEY = os.environ.get('RECAPTCHA_SITE_KEY', '')
+RECAPTCHA_SECRET_KEY = os.environ.get('RECAPTCHA_SECRET_KEY', '')
