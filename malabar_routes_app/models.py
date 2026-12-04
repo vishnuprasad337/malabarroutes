@@ -15,38 +15,31 @@ class OptimizedImageModel(models.Model):
         abstract = True
 
     def save(self, *args, **kwargs):
-        from .utils.image_optimizer import convert_to_webp, generate_variants
+        from .utils.image_optimizer import convert_to_webp
 
-        converted = []
         for field in self.image_fields:
             f = getattr(self, field, None)
             if f and not getattr(f, "_committed", True):
                 try:
                     webp = convert_to_webp(f.file, f.name)
                     f.save(webp.name, webp, save=False)
-                    converted.append(field)
                 except Exception:
                     pass
 
         super().save(*args, **kwargs)
 
-        for field in converted:
-            try:
-                generate_variants(getattr(self, field))
-            except Exception:
-                pass
-
 
 @receiver(post_delete)
-def remove_image_variants(sender, instance, **kwargs):
+def remove_image_files(sender, instance, **kwargs):
     if not isinstance(instance, OptimizedImageModel):
         return
-    from .utils.image_optimizer import delete_variants
     for field in instance.image_fields:
         f = getattr(instance, field, None)
         if f and f.name:
-            delete_variants(f)
-
+            try:
+                f.delete(save=False)
+            except Exception:
+                pass
 
 def make_unique_slug(instance, source_text, fallback="item"):
     """
