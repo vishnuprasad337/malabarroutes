@@ -2615,3 +2615,33 @@ def blog_detail(request, slug):
         "older_blog": older_blog,
         "newer_blog": newer_blog,
     })
+
+
+import os
+import zipfile
+import tempfile
+from django.conf import settings
+from django.http import FileResponse, HttpResponse
+from django.contrib.auth.decorators import user_passes_test
+
+@user_passes_test(lambda u: u.is_superuser)
+def download_media_zip(request):
+    media_root = str(settings.MEDIA_ROOT)
+    if not os.path.isdir(media_root):
+        return HttpResponse("MEDIA_ROOT folder not found.", status=404)
+
+    tmp = tempfile.NamedTemporaryFile(suffix=".zip")
+    count = 0
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:
+        for root, _, files in os.walk(media_root):
+            for name in files:
+                full = os.path.join(root, name)
+                z.write(full, os.path.relpath(full, media_root))
+                count += 1
+
+    if count == 0:
+        tmp.close()
+        return HttpResponse("No files in media folder.", status=404)
+
+    tmp.seek(0)
+    return FileResponse(tmp, as_attachment=True, filename="media_backup.zip")

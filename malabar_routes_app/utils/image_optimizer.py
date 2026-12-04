@@ -7,15 +7,25 @@ from PIL import Image, ImageOps
 MAX_DIMENSION = 1920
 TARGET_KB = 200
 MIN_QUALITY = 40
+MAX_QUALITY = 85
+WEBP_METHOD = 4  # 4 is much faster and lighter than 6, with almost the same quality
 
 # width in px -> target size in KB
 VARIANTS = {480: 60, 900: 120}
+
+
+def _encode(img, quality):
+    buf = io.BytesIO()
+    img.save(buf, "WEBP", quality=quality, method=WEBP_METHOD)
+    return buf
 
 
 def convert_to_webp(file_obj, original_name, target_kb=TARGET_KB, max_dimension=MAX_DIMENSION):
     """Return a ContentFile (.webp) from any image, kept under target_kb."""
     file_obj.seek(0)
     img = Image.open(file_obj)
+    # JPEG only: decode at a reduced size to save RAM (ignored for other formats)
+    img.draft("RGB", (max_dimension * 2, max_dimension * 2))
     img = ImageOps.exif_transpose(img)
 
     has_alpha = img.mode in ("RGBA", "LA") or (
@@ -28,18 +38,28 @@ def convert_to_webp(file_obj, original_name, target_kb=TARGET_KB, max_dimension=
     min_side = min(400, max_dimension // 2)
 
     while True:
-        quality = 85
-        while True:
-            buf = io.BytesIO()
-            img.save(buf, "WEBP", quality=quality, method=6)
-            if buf.tell() <= target or quality <= MIN_QUALITY:
-                break
-            quality -= 5
+        # Binary search for the highest quality that fits the target
+        # (about 6 encodes instead of 10+ per size step)
+        lo, hi, best = MIN_QUALITY, MAX_QUALITY, None
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            buf = _encode(img, mid)
+            if buf.tell() <= target:
+                best = buf
+                lo = mid + 1
+            else:
+                hi = mid - 1
 
-        if buf.tell() <= target or min(img.size) <= min_side:
+        if best is not None:
+            buf = best
+            break
+
+        # Even the lowest quality is too big: stop if already small, else shrink
+        if min(img.size) <= min_side:
+            buf = _encode(img, MIN_QUALITY)
             break
         w, h = img.size
-        img = img.resize((int(w * 0.85), int(h * 0.85)), Image.LANCZOS)
+        img = img.resize((int(w * 0.8), int(h * 0.8)), Image.LANCZOS)
 
     base = os.path.splitext(os.path.basename(original_name))[0]
     return ContentFile(buf.getvalue(), name=f"{base}.webp")
